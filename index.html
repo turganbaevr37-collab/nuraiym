@@ -1,0 +1,1408 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#04070d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>AETHER CORE // Abyssal Biomech Altar (3D & AR)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+    :root {
+      --bg-abyss: #03060c;
+      --glass-bg: rgba(8, 14, 26, 0.62);
+      --glass-border: rgba(125, 249, 255, 0.16);
+      --accent-primary: #22f2e2;
+      --accent-secondary: #8b5cf6;
+      --text-main: #f1f7ff;
+      --text-muted: #8ca0bd;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-abyss);
+      color: var(--text-main);
+      font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+      touch-action: none;
+    }
+
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+
+    #webgl-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Тонкий градиентный виньет для глубины и читаемости интерфейса */
+    .vignette-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      background:
+        radial-gradient(circle at 50% 45%, transparent 38%, rgba(2, 4, 9, 0.72) 100%),
+        linear-gradient(to bottom, rgba(3, 6, 12, 0.78) 0%, transparent 22%, transparent 72%, rgba(3, 6, 12, 0.9) 100%);
+    }
+
+    /* Стеклянные панели */
+    .glass-panel {
+      background: var(--glass-bg);
+      backdrop-filter: blur(18px) saturate(145%);
+      -webkit-backdrop-filter: blur(18px) saturate(145%);
+      border: 1px solid var(--glass-border);
+      box-shadow:
+        0 12px 36px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .hud-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    }
+
+    .interactive {
+      pointer-events: auto;
+    }
+
+    /* Активные состояния кнопок */
+    .mode-btn {
+      transition: all 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .mode-btn.active {
+      border-color: var(--accent-primary);
+      background: linear-gradient(135deg, rgba(34, 242, 226, 0.22), rgba(139, 92, 246, 0.22));
+      box-shadow: 0 0 20px rgba(34, 242, 226, 0.25), inset 0 0 12px rgba(34, 242, 226, 0.14);
+      color: #ffffff;
+    }
+
+    .mode-btn:active {
+      transform: scale(0.96);
+    }
+
+    .ar-cta-btn {
+      background: linear-gradient(135deg, #1de9b6 0%, #6366f1 55%, #a855f7 100%);
+      box-shadow: 0 6px 26px rgba(45, 212, 191, 0.38), 0 0 0 1px rgba(255, 255, 255, 0.22) inset;
+      transition: transform 0.2s ease, box-shadow 0.25s ease, filter 0.2s ease;
+    }
+
+    .ar-cta-btn:active {
+      transform: scale(0.97);
+      filter: brightness(1.08);
+    }
+
+    /* Горизонтальный скролл без полосы прокрутки на узких экранах */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Модальное окно AR / генератора GLB */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(2, 5, 11, 0.84);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 12px;
+    }
+
+    @media (min-width: 640px) {
+      .modal-backdrop {
+        align-items: center;
+      }
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    /* Анимация пульсации индикатора */
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.55; }
+    }
+
+    .pulse-dot {
+      animation: pulseDot 2.2s ease-in-out infinite;
+    }
+
+    /* Toast уведомление */
+    #toast-box {
+      position: fixed;
+      top: max(68px, calc(env(safe-area-inset-top) + 56px));
+      left: 50%;
+      transform: translateX(-50%) translateY(-12px);
+      z-index: 50;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      max-width: calc(100vw - 28px);
+      width: max-content;
+    }
+
+    #toast-box.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <!-- Контейнер 3D WebGL сцены -->
+  <div id="canvas-container">
+    <canvas id="webgl-canvas"></canvas>
+  </div>
+  <div class="vignette-overlay"></div>
+
+  <!-- Всплывающее уведомление -->
+  <div id="toast-box" class="glass-panel rounded-2xl px-4 py-2.5 text-xs sm:text-sm text-cyan-100 flex items-center gap-2.5">
+    <span id="toast-dot" class="w-2 h-2 rounded-full bg-teal-300 shrink-0"></span>
+    <span id="toast-text">Режим обновлён</span>
+  </div>
+
+  <!-- Верхний и нижний HUD слой для мобильных и десктопов -->
+  <div class="hud-layer">
+    <!-- Верхняя панель -->
+    <header class="flex items-start justify-between gap-2">
+      <div class="glass-panel rounded-2xl px-3.5 py-2.5 max-w-[72vw] sm:max-w-md">
+        <div class="flex items-center gap-2">
+          <span id="status-dot" class="w-2 h-2 rounded-full bg-teal-300 pulse-dot shrink-0"></span>
+          <span class="font-mono-tech text-[10px] sm:text-xs tracking-[0.18em] uppercase text-teal-300/90 truncate">
+            AETHER CORE // DEPTH 4,820M
+          </span>
+        </div>
+        <h1 class="text-sm sm:text-lg font-bold tracking-tight text-white mt-0.5 leading-tight truncate">
+          Abyssal Biomech Altar
+        </h1>
+        <p id="mode-subtitle" class="text-[11px] sm:text-xs text-slate-300/80 line-clamp-1 mt-0.5">
+          Скат-фонарь и кристаллическое сердце бездны
+        </p>
+      </div>
+
+      <!-- Кнопки управления звуком и справкой/сбросом -->
+      <div class="flex items-center gap-2 interactive shrink-0">
+        <button
+          id="btn-audio"
+          type="button"
+          aria-label="Переключить звук"
+          class="glass-panel rounded-2xl p-3 text-slate-200 hover:text-teal-300 transition flex items-center justify-center min-w-[44px] min-h-[44px]"
+          title="Генеративный саундскейп"
+        >
+          <!-- Иконка звука выкл/вкл -->
+          <svg id="icon-audio-off" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" />
+            <line x1="23" y1="9" x2="17" y2="15" />
+            <line x1="17" y1="9" x2="23" y2="15" />
+          </svg>
+          <svg id="icon-audio-on" class="w-5 h-5 hidden text-teal-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 5L6 9H2v6h4l5 4V5z" />
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+        </button>
+
+        <button
+          id="btn-reset-cam"
+          type="button"
+          aria-label="Сбросить камеру"
+          class="glass-panel rounded-2xl p-3 text-slate-200 hover:text-teal-300 transition flex items-center justify-center min-w-[44px] min-h-[44px]"
+          title="Центрировать вид"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Нижняя панель: удобная для большого пальца на смартфоне -->
+    <footer class="flex flex-col gap-2.5 interactive w-full max-w-2xl mx-auto">
+      <!-- Переключатель режимов ядра -->
+      <div class="glass-panel rounded-2xl p-1.5 grid grid-cols-3 gap-1.5">
+        <button
+          type="button"
+          data-mode="abyssal"
+          class="mode-btn active rounded-xl py-2.5 px-2 text-xs sm:text-sm font-medium text-slate-200 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 min-h-[44px]"
+        >
+          <span class="w-2 h-2 rounded-full bg-teal-300"></span>
+          <span>Abyssal Pulse</span>
+        </button>
+
+        <button
+          type="button"
+          data-mode="astral"
+          class="mode-btn rounded-xl py-2.5 px-2 text-xs sm:text-sm font-medium text-slate-300 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 min-h-[44px]"
+        >
+          <span class="w-2 h-2 rounded-full bg-violet-400"></span>
+          <span>Astral Prism</span>
+        </button>
+
+        <button
+          type="button"
+          data-mode="void"
+          class="mode-btn rounded-xl py-2.5 px-2 text-xs sm:text-sm font-medium text-slate-300 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 min-h-[44px]"
+        >
+          <span class="w-2 h-2 rounded-full bg-rose-400"></span>
+          <span>Void Core</span>
+        </button>
+      </div>
+
+      <!-- Ракурсы камеры + главная кнопка AR -->
+      <div class="flex items-center gap-2">
+        <div class="glass-panel rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar flex-1">
+          <button
+            type="button"
+            data-cam="altar"
+            class="cam-btn active shrink-0 rounded-xl px-3 py-2 text-xs font-medium text-white bg-white/10 transition min-h-[38px]"
+          >
+            Алтарь
+          </button>
+          <button
+            type="button"
+            data-cam="manta"
+            class="cam-btn shrink-0 rounded-xl px-3 py-2 text-xs font-medium text-slate-300 hover:text-white transition min-h-[38px]"
+          >
+            Крылья
+          </button>
+          <button
+            type="button"
+            data-cam="core"
+            class="cam-btn shrink-0 rounded-xl px-3 py-2 text-xs font-medium text-slate-300 hover:text-white transition min-h-[38px]"
+          >
+            Сердце
+          </button>
+          <button
+            type="button"
+            data-cam="zenith"
+            class="cam-btn shrink-0 rounded-xl px-3 py-2 text-xs font-medium text-slate-300 hover:text-white transition min-h-[38px]"
+          >
+            Зенит
+          </button>
+        </div>
+
+        <button
+          id="btn-open-ar"
+          type="button"
+          class="ar-cta-btn rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-bold tracking-wide text-slate-950 flex items-center gap-2 shrink-0 min-h-[50px]"
+        >
+          <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+            <path d="M12 12l8-4.5" />
+            <path d="M12 12v9" />
+            <path d="M12 12L4 7.5" />
+          </svg>
+          <span>AR РЕЖИМ</span>
+        </button>
+      </div>
+
+      <!-- Подсказка жестов -->
+      <div class="text-center text-[11px] text-slate-400/85 font-mono-tech tracking-wide pb-0.5">
+        1 палец — орбита · 2 пальца — зум · тап по ядру — импульс
+      </div>
+    </footer>
+  </div>
+
+  <!-- Модальное окно запуска Mobile AR / Экспорта 3D GLB -->
+  <div id="ar-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ar-modal-title">
+    <div class="glass-panel rounded-3xl w-full max-w-lg p-5 sm:p-6 text-slate-100 border border-teal-300/25">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <span class="font-mono-tech text-[11px] uppercase tracking-[0.18em] text-teal-300">
+            SPATIAL DEPLOYMENT // GLB & AR
+          </span>
+          <h2 id="ar-modal-title" class="text-lg sm:text-xl font-bold text-white mt-0.5">
+            Запуск в AR и экспорт 3D-модели
+          </h2>
+        </div>
+        <button
+          id="btn-close-ar"
+          type="button"
+          aria-label="Закрыть окно"
+          class="rounded-xl p-2 bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition min-w-[40px] min-h-[40px] flex items-center justify-center"
+        >
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <p class="text-xs sm:text-sm text-slate-300 mt-3 leading-relaxed">
+        Сцена собирает реальный бинарный <strong>.GLB</strong> файл биомеханического алтаря прямо в браузере (без внешних ссылок) для просмотра в дополненной реальности на Android (Scene Viewer) и открытия/переноса в 3D-редакторы.
+      </p>
+
+      <!-- Контейнер для model-viewer при запуске AR -->
+      <div id="ar-viewer-slot" class="mt-4 rounded-2xl overflow-hidden bg-slate-950/80 border border-white/10 min-h-[190px] flex flex-col items-center justify-center p-4 text-center">
+        <div id="ar-status-text" class="text-xs text-slate-300 font-mono-tech">
+          Генерация процедурного GLB-меша...
+        </div>
+      </div>
+
+      <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <button
+          id="btn-launch-native-ar"
+          type="button"
+          class="ar-cta-btn rounded-2xl py-3 px-4 text-xs sm:text-sm font-bold text-slate-950 flex items-center justify-center gap-2 min-h-[46px]"
+        >
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+            <path d="M5 12h14M12 5l7 7-7 7" />
+          </svg>
+          <span>Открыть AR на телефоне</span>
+        </button>
+
+        <button
+          id="btn-download-glb"
+          type="button"
+          class="rounded-2xl py-3 px-4 text-xs sm:text-sm font-semibold bg-white/10 hover:bg-white/15 border border-white/15 text-white flex items-center justify-center gap-2 transition min-h-[46px]"
+        >
+          <svg class="w-4 h-4 text-teal-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          <span>Скачать .GLB модель</span>
+        </button>
+      </div>
+
+      <p class="text-[11px] text-slate-400 mt-3 leading-snug">
+        Подсказка: на iPhone/iPad для Quick Look требуется формат USDZ (нативный WebGL-просмотр доступен прямо здесь), а на Android Chrome/Google запускается Scene Viewer через GLB.
+      </p>
+    </div>
+  </div>
+
+  <!-- Библиотеки Three.js и GLTFExporter (CDN) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. КОНФИГУРАЦИЯ РЕЖИМОВ И КАМЕРЫ
+      // =========================================================================
+      const MODES = {
+        abyssal: {
+          label: 'Abyssal Pulse',
+          subtitle: 'Скат-фонарь и кристаллическое сердце бездны',
+          fogColor: 0x030711,
+          coreColor: 0x22f2e2,
+          secondaryColor: 0x3b82f6,
+          finColor: 0x0f2b46,
+          ringColor: 0x2dd4bf,
+          pulseSpeed: 2.2,
+          freqBase: 62,
+          toastColor: '#2dd4bf'
+        },
+        astral: {
+          label: 'Astral Prism',
+          subtitle: 'Астральный резонанс и преломление эфирных колец',
+          fogColor: 0x070414,
+          coreColor: 0xc084fc,
+          secondaryColor: 0x38bdf8,
+          finColor: 0x241247,
+          ringColor: 0xa855f7,
+          pulseSpeed: 3.1,
+          freqBase: 82.4,
+          toastColor: '#c084fc'
+        },
+        void: {
+          label: 'Void Core',
+          subtitle: 'Глубокая гравитационная сингулярность и тёмный импульс',
+          fogColor: 0x090308,
+          coreColor: 0xf43f5e,
+          secondaryColor: 0x8b5cf6,
+          finColor: 0x2b0b1b,
+          ringColor: 0xfb7185,
+          pulseSpeed: 4.0,
+          freqBase: 49,
+          toastColor: '#fb7185'
+        }
+      };
+
+      const CAMERA_PRESETS = {
+        altar: { pos: new THREE.Vector3(0, 1.35, 6.4), target: new THREE.Vector3(0, 0.35, 0) },
+        manta: { pos: new THREE.Vector3(3.6, 2.3, 4.3), target: new THREE.Vector3(0, 0.75, 0) },
+        core:  { pos: new THREE.Vector3(0, 0.25, 3.1), target: new THREE.Vector3(0, 0.05, 0) },
+        zenith:{ pos: new THREE.Vector3(0.01, 6.6, 2.1), target: new THREE.Vector3(0, 0.2, 0) }
+      };
+
+      const state = {
+        mode: 'abyssal',
+        cameraPreset: 'altar',
+        audioEnabled: false,
+        pulseBoost: 0,
+        // Орбитальные параметры камеры
+        targetSpherical: { radius: 6.5, theta: 0.25, phi: 1.32 },
+        currentSpherical: { radius: 6.5, theta: 0.25, phi: 1.32 },
+        lookTarget: new THREE.Vector3(0, 0.35, 0),
+        desiredLookTarget: new THREE.Vector3(0, 0.35, 0),
+        autoOrbit: true,
+        lastUserInteraction: 0,
+        // Жесты касания и мыши
+        pointerDown: false,
+        pointerMode: 'none', // 'orbit' | 'pinch'
+        prevPointer: { x: 0, y: 0 },
+        pinchStartDist: 0,
+        pinchStartRadius: 6.5,
+        tapStartTime: 0,
+        tapStartPos: { x: 0, y: 0 },
+        // Кеш сгенерированного GLB Blob URL
+        generatedGlbUrl: null,
+        generatedGlbBlob: null
+      };
+
+      // =========================================================================
+      // 2. УТИЛИТЫ UI И УВЕДОМЛЕНИЙ
+      // =========================================================================
+      const toastBox = document.getElementById('toast-box');
+      const toastText = document.getElementById('toast-text');
+      const toastDot = document.getElementById('toast-dot');
+      let toastTimer = null;
+
+      function showToast(message, dotColor = '#2dd4bf') {
+        toastText.textContent = message;
+        toastDot.style.backgroundColor = dotColor;
+        toastBox.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastBox.classList.remove('show');
+        }, 2300);
+      }
+
+      // =========================================================================
+      // 3. ПРОЦЕДУРНЫЙ WEB AUDIO СИНТЕЗАТОР (БЕЗ ВНЕШНИХ АУДИОФАЙЛОВ)
+      // =========================================================================
+      class AbyssalAudioEngine {
+        constructor() {
+          this.ctx = null;
+          this.masterGain = null;
+          this.droneOsc1 = null;
+          this.droneOsc2 = null;
+          this.subOsc = null;
+          this.filter = null;
+          this.lfo = null;
+          this.isInitialized = false;
+        }
+
+        init() {
+          if (this.isInitialized) return;
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) return;
+
+          this.ctx = new AudioContextClass();
+          this.masterGain = this.ctx.createGain();
+          this.masterGain.gain.value = 0.0001;
+
+          this.filter = this.ctx.createBiquadFilter();
+          this.filter.type = 'lowpass';
+          this.filter.frequency.value = 220;
+          this.filter.Q.value = 4.5;
+
+          this.droneOsc1 = this.ctx.createOscillator();
+          this.droneOsc1.type = 'sawtooth';
+          this.droneOsc1.frequency.value = 62;
+
+          this.droneOsc2 = this.ctx.createOscillator();
+          this.droneOsc2.type = 'triangle';
+          this.droneOsc2.frequency.value = 93.1; // Квинта/обертон
+
+          this.subOsc = this.ctx.createOscillator();
+          this.subOsc.type = 'sine';
+          this.subOsc.frequency.value = 31;
+
+          // Лёгкая модуляция фильтра
+          this.lfo = this.ctx.createOscillator();
+          this.lfo.type = 'sine';
+          this.lfo.frequency.value = 0.18;
+          const lfoGain = this.ctx.createGain();
+          lfoGain.gain.value = 95;
+          this.lfo.connect(lfoGain);
+          lfoGain.connect(this.filter.frequency);
+
+          const droneGain = this.ctx.createGain();
+          droneGain.gain.value = 0.28;
+
+          const subGain = this.ctx.createGain();
+          subGain.gain.value = 0.45;
+
+          this.droneOsc1.connect(droneGain);
+          this.droneOsc2.connect(droneGain);
+          droneGain.connect(this.filter);
+
+          this.subOsc.connect(subGain);
+          subGain.connect(this.filter);
+
+          this.filter.connect(this.masterGain);
+          this.masterGain.connect(this.ctx.destination);
+
+          const now = this.ctx.currentTime;
+          this.droneOsc1.start(now);
+          this.droneOsc2.start(now);
+          this.subOsc.start(now);
+          this.lfo.start(now);
+
+          this.isInitialized = true;
+        }
+
+        async setEnabled(enabled) {
+          if (enabled) {
+            this.init();
+            if (this.ctx && this.ctx.state === 'suspended') {
+              await this.ctx.resume();
+            }
+            if (this.ctx && this.masterGain) {
+              const now = this.ctx.currentTime;
+              this.masterGain.gain.cancelScheduledValues(now);
+              this.masterGain.gain.setTargetAtTime(0.24, now, 0.25);
+            }
+          } else if (this.ctx && this.masterGain) {
+            const now = this.ctx.currentTime;
+            this.masterGain.gain.cancelScheduledValues(now);
+            this.masterGain.gain.setTargetAtTime(0.0001, now, 0.18);
+          }
+        }
+
+        updateModeFrequency(baseFreq) {
+          if (!this.isInitialized || !this.ctx) return;
+          const now = this.ctx.currentTime;
+          this.droneOsc1.frequency.setTargetAtTime(baseFreq, now, 0.35);
+          this.droneOsc2.frequency.setTargetAtTime(baseFreq * 1.498, now, 0.35);
+          this.subOsc.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.35);
+        }
+
+        triggerPulseSound() {
+          if (!this.isInitialized || !this.ctx || !state.audioEnabled) return;
+          const now = this.ctx.currentTime;
+
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(190, now);
+          osc.frequency.exponentialRampToValueAtTime(52, now + 0.55);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.32, now + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.6);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+
+          osc.start(now);
+          osc.stop(now + 0.65);
+        }
+      }
+
+      const audioEngine = new AbyssalAudioEngine();
+
+      // =========================================================================
+      // 4. ИНИЦИАЛИЗАЦИЯ THREE.JS СЦЕНЫ И БИОМЕХАНИЧЕСКОГО АЛТАРЯ
+      // =========================================================================
+      const canvas = document.getElementById('webgl-canvas');
+      const renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance'
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(MODES.abyssal.fogColor, 0.055);
+
+      const camera = new THREE.PerspectiveCamera(
+        48,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        120
+      );
+
+      // Освещение
+      const ambientLight = new THREE.AmbientLight(0x1b2d4a, 1.3);
+      scene.add(ambientLight);
+
+      const corePointLight = new THREE.PointLight(0x22f2e2, 4.2, 16, 1.6);
+      corePointLight.position.set(0, 0.1, 0);
+      scene.add(corePointLight);
+
+      const rimLightLeft = new THREE.DirectionalLight(0x7c3aed, 2.2);
+      rimLightLeft.position.set(-6, 5, -4);
+      scene.add(rimLightLeft);
+
+      const rimLightRight = new THREE.DirectionalLight(0x14b8a6, 2.0);
+      rimLightRight.position.set(6, -2, 5);
+      scene.add(rimLightRight);
+
+      // Корневая группа алтаря (экспортируется в GLB для AR!)
+      const altarGroup = new THREE.Group();
+      altarGroup.name = 'AetherCoreAltar';
+      scene.add(altarGroup);
+
+      // Процедурная текстура микрорельефа / чешуи для материалов
+      function createProceduralRoughnessMap() {
+        const size = 256;
+        const dataCanvas = document.createElement('canvas');
+        dataCanvas.width = size;
+        dataCanvas.height = size;
+        const ctx = dataCanvas.getContext('2d');
+        const img = ctx.createImageData(size, size);
+
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            const idx = (y * size + x) * 4;
+            const wave =
+              Math.sin(x * 0.14) * Math.cos(y * 0.14) * 0.5 +
+              Math.sin((x + y) * 0.07) * 0.5;
+            const val = Math.floor(110 + wave * 65);
+            img.data[idx] = val;
+            img.data[idx + 1] = val;
+            img.data[idx + 2] = val;
+            img.data[idx + 3] = 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+        const tex = new THREE.CanvasTexture(dataCanvas);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(4, 4);
+        return tex;
+      }
+
+      const microTex = createProceduralRoughnessMap();
+
+      // Материалы с сохранением ссылок для переключения режимов
+      const materials = {
+        armor: new THREE.MeshStandardMaterial({
+          color: 0x101827,
+          metalness: 0.82,
+          roughness: 0.28,
+          roughnessMap: microTex
+        }),
+        finMembrane: new THREE.MeshStandardMaterial({
+          color: 0x0f2b46,
+          emissive: 0x0b3b4c,
+          emissiveIntensity: 0.45,
+          metalness: 0.35,
+          roughness: 0.38,
+          side: THREE.DoubleSide
+        }),
+        crystalCore: new THREE.MeshStandardMaterial({
+          color: 0x22f2e2,
+          emissive: 0x22f2e2,
+          emissiveIntensity: 1.45,
+          metalness: 0.15,
+          roughness: 0.1,
+          flatShading: true
+        }),
+        ringAccent: new THREE.MeshStandardMaterial({
+          color: 0x2dd4bf,
+          emissive: 0x14b8a6,
+          emissiveIntensity: 0.9,
+          metalness: 0.75,
+          roughness: 0.22
+        }),
+        pedestalStone: new THREE.MeshStandardMaterial({
+          color: 0x0b101b,
+          metalness: 0.55,
+          roughness: 0.55,
+          roughnessMap: microTex
+        })
+      };
+
+      // --- А. КРИСТАЛЛИЧЕСКОЕ СЕРДЦЕ И КАРКАС ---
+      const coreGroup = new THREE.Group();
+      coreGroup.name = 'CrystalHeart';
+      altarGroup.add(coreGroup);
+
+      const innerCrystal = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.56, 1),
+        materials.crystalCore
+      );
+      innerCrystal.name = 'InnerCrystal';
+      coreGroup.add(innerCrystal);
+
+      const outerCage = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(0.84, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0x7dd3fc,
+          wireframe: true,
+          emissive: 0x22f2e2,
+          emissiveIntensity: 0.55
+        })
+      );
+      outerCage.name = 'CrystalCage';
+      coreGroup.add(outerCage);
+
+      // --- Б. СОЧЛЕНЁННЫЙ СКАТ-ФОНАРЬ НАД СЕРДЦЕМ ---
+      const mantaGroup = new THREE.Group();
+      mantaGroup.name = 'AbyssalManta';
+      mantaGroup.position.set(0, 1.05, 0);
+      altarGroup.add(mantaGroup);
+
+      // Центральный корпус-фонарь
+      const bodyGeo = new THREE.ConeGeometry(0.68, 1.55, 6);
+      bodyGeo.rotateX(Math.PI / 2);
+      bodyGeo.scale(1.25, 0.36, 1.0);
+      const mantaBody = new THREE.Mesh(bodyGeo, materials.armor);
+      mantaBody.name = 'MantaHull';
+      mantaGroup.add(mantaBody);
+
+      // Светящиеся сенсоры-глаза ската
+      const eyeGeo = new THREE.SphereGeometry(0.085, 16, 16);
+      const eyeLeft = new THREE.Mesh(eyeGeo, materials.crystalCore);
+      eyeLeft.position.set(-0.34, 0.03, 0.52);
+      const eyeRight = new THREE.Mesh(eyeGeo, materials.crystalCore);
+      eyeRight.position.set(0.34, 0.03, 0.52);
+      mantaGroup.add(eyeLeft, eyeRight);
+
+      // Сегментированный хвост-антенна с био-фонариком
+      const tailSegments = [];
+      for (let i = 0; i < 6; i++) {
+        const scale = 1 - i * 0.14;
+        const seg = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.06 * scale, 0.045 * scale, 0.28, 8),
+          materials.armor
+        );
+        seg.rotation.x = Math.PI / 2 - 0.12;
+        seg.position.set(0, -0.02 + i * 0.025, -0.78 - i * 0.24);
+        mantaGroup.add(seg);
+        tailSegments.push(seg);
+      }
+
+      const lanternTip = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.12, 0),
+        materials.crystalCore
+      );
+      lanternTip.position.set(0, 0.12, -2.18);
+      mantaGroup.add(lanternTip);
+
+      // Левое и правое сочленённые крылья (плавники)
+      function createWingAssembly(side) {
+        // side: -1 (лево), +1 (право)
+        const shoulderPivot = new THREE.Group();
+        shoulderPivot.name = side < 0 ? 'LeftWingShoulder' : 'RightWingShoulder';
+        shoulderPivot.position.set(side * 0.42, 0.02, 0.15);
+
+        // Внутренний сегмент крыла
+        const innerWingGeo = new THREE.BoxGeometry(1.45, 0.05, 0.72);
+        const innerWing = new THREE.Mesh(innerWingGeo, materials.finMembrane);
+        innerWing.position.set(side * 0.72, 0, -0.05);
+        innerWing.rotation.y = -side * 0.15;
+        shoulderPivot.add(innerWing);
+
+        // Механическое ребро жёсткости
+        const strut = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.022, 0.022, 1.42, 8),
+          materials.armor
+        );
+        strut.rotation.z = Math.PI / 2;
+        strut.position.set(side * 0.7, 0.035, 0.08);
+        shoulderPivot.add(strut);
+
+        // Внешний шарнирный плавник
+        const tipPivot = new THREE.Group();
+        tipPivot.name = side < 0 ? 'LeftWingTip' : 'RightWingTip';
+        tipPivot.position.set(side * 1.42, 0, -0.1);
+
+        const outerWingGeo = new THREE.ConeGeometry(0.55, 1.35, 4);
+        outerWingGeo.rotateZ(-side * Math.PI / 2);
+        outerWingGeo.scale(1.0, 0.06, 0.85);
+        const outerWing = new THREE.Mesh(outerWingGeo, materials.finMembrane);
+        outerWing.position.set(side * 0.58, 0, -0.18);
+        tipPivot.add(outerWing);
+
+        // Светящаяся законцовка крыла
+        const tipNode = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.075, 0),
+          materials.crystalCore
+        );
+        tipNode.position.set(side * 1.18, 0.01, -0.25);
+        tipPivot.add(tipNode);
+
+        shoulderPivot.add(tipPivot);
+        return { shoulderPivot, tipPivot };
+      }
+
+      const leftWing = createWingAssembly(-1);
+      const rightWing = createWingAssembly(1);
+      mantaGroup.add(leftWing.shoulderPivot, rightWing.shoulderPivot);
+
+      // --- В. ОРБИТАЛЬНЫЕ КОЛЬЦА АЛТАРЯ ---
+      const ring1 = new THREE.Mesh(
+        new THREE.TorusGeometry(1.52, 0.028, 12, 72),
+        materials.ringAccent
+      );
+      ring1.name = 'OrbitRingAlpha';
+      ring1.rotation.x = Math.PI * 0.36;
+      altarGroup.add(ring1);
+
+      const ring2 = new THREE.Mesh(
+        new THREE.TorusGeometry(1.95, 0.018, 10, 84),
+        materials.ringAccent
+      );
+      ring2.name = 'OrbitRingBeta';
+      ring2.rotation.y = Math.PI * 0.28;
+      ring2.rotation.x = -Math.PI * 0.22;
+      altarGroup.add(ring2);
+
+      // --- Г. ПАРЯЩИЙ ПОСТАМЕНТ БЕЗДНЫ ---
+      const pedestalGroup = new THREE.Group();
+      pedestalGroup.name = 'AbyssalPedestal';
+      pedestalGroup.position.set(0, -1.65, 0);
+      altarGroup.add(pedestalGroup);
+
+      const baseDisc = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.25, 0.65, 0.34, 8),
+        materials.pedestalStone
+      );
+      pedestalGroup.add(baseDisc);
+
+      const glowingTrim = new THREE.Mesh(
+        new THREE.TorusGeometry(1.18, 0.022, 10, 48),
+        materials.ringAccent
+      );
+      glowingTrim.rotation.x = Math.PI / 2;
+      glowingTrim.position.y = 0.16;
+      pedestalGroup.add(glowingTrim);
+
+      // --- Д. БИОЛЮМИНЕСЦЕНТНЫЕ СПОРЫ ВОКРУГ СЦЕНЫ ---
+      const sporeCount = 340;
+      const sporePositions = new Float32Array(sporeCount * 3);
+      const sporeBaseY = new Float32Array(sporeCount);
+
+      for (let i = 0; i < sporeCount; i++) {
+        const radius = 1.6 + Math.random() * 8.5;
+        const theta = Math.random() * Math.PI * 2;
+        const y = (Math.random() - 0.5) * 7.5;
+        sporePositions[i * 3] = Math.cos(theta) * radius;
+        sporePositions[i * 3 + 1] = y;
+        sporePositions[i * 3 + 2] = Math.sin(theta) * radius;
+        sporeBaseY[i] = y;
+      }
+
+      const sporeGeo = new THREE.BufferGeometry();
+      sporeGeo.setAttribute('position', new THREE.BufferAttribute(sporePositions, 3));
+
+      const sporeMat = new THREE.PointsMaterial({
+        color: 0x5eead4,
+        size: 0.065,
+        transparent: true,
+        opacity: 0.78,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+
+      const spores = new THREE.Points(sporeGeo, sporeMat);
+      scene.add(spores);
+
+      // =========================================================================
+      // 5. ПРИМЕНЕНИЕ РЕЖИМОВ ЯДРА И ПРЕСЕТОВ КАМЕРЫ
+      // =========================================================================
+      const subtitleEl = document.getElementById('mode-subtitle');
+      const statusDotEl = document.getElementById('status-dot');
+
+      function applyMode(modeKey, announce = true) {
+        const cfg = MODES[modeKey];
+        if (!cfg) return;
+        state.mode = modeKey;
+
+        subtitleEl.textContent = cfg.subtitle;
+        statusDotEl.style.backgroundColor = cfg.toastColor;
+
+        scene.fog.color.setHex(cfg.fogColor);
+        corePointLight.color.setHex(cfg.coreColor);
+
+        materials.crystalCore.color.setHex(cfg.coreColor);
+        materials.crystalCore.emissive.setHex(cfg.coreColor);
+
+        materials.finMembrane.color.setHex(cfg.finColor);
+        materials.finMembrane.emissive.setHex(cfg.secondaryColor);
+
+        materials.ringAccent.color.setHex(cfg.ringColor);
+        materials.ringAccent.emissive.setHex(cfg.ringColor);
+
+        sporeMat.color.setHex(cfg.coreColor);
+        audioEngine.updateModeFrequency(cfg.freqBase);
+
+        document.querySelectorAll('.mode-btn').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.mode === modeKey);
+        });
+
+        // Сбрасываем кеш GLB при смене режима, чтобы при экспорте учитывался текущий цвет
+        if (state.generatedGlbUrl) {
+          URL.revokeObjectURL(state.generatedGlbUrl);
+          state.generatedGlbUrl = null;
+          state.generatedGlbBlob = null;
+        }
+
+        if (announce) {
+          showToast(`Режим: ${cfg.label}`, cfg.toastColor);
+        }
+      }
+
+      function applyCameraPreset(presetKey, announce = true) {
+        const preset = CAMERA_PRESETS[presetKey];
+        if (!preset) return;
+        state.cameraPreset = presetKey;
+
+        const offset = preset.pos.clone().sub(preset.target);
+        const spherical = new THREE.Spherical().setFromVector3(offset);
+
+        state.targetSpherical.radius = THREE.MathUtils.clamp(spherical.radius, 2.2, 11.5);
+        state.targetSpherical.theta = spherical.theta;
+        state.targetSpherical.phi = THREE.MathUtils.clamp(spherical.phi, 0.22, Math.PI * 0.82);
+        state.desiredLookTarget.copy(preset.target);
+        state.lastUserInteraction = performance.now();
+
+        document.querySelectorAll('.cam-btn').forEach((btn) => {
+          const isActive = btn.dataset.cam === presetKey;
+          btn.classList.toggle('active', isActive);
+          btn.classList.toggle('bg-white/10', isActive);
+          btn.classList.toggle('text-white', isActive);
+          btn.classList.toggle('text-slate-300', !isActive);
+        });
+
+        if (announce) {
+          const labels = { altar: 'Алтарь', manta: 'Крылья ската', core: 'Сердце', zenith: 'Зенит' };
+          showToast(`Ракурс: ${labels[presetKey] || presetKey}`, '#7dd3fc');
+        }
+      }
+
+      function triggerCorePulse() {
+        state.pulseBoost = 1.0;
+        audioEngine.triggerPulseSound();
+        showToast('Энергетический импульс ядра!', MODES[state.mode].toastColor);
+      }
+
+      // =========================================================================
+      // 6. СЕНСОРНОЕ УПРАВЛЕНИЕ (1 ПАЛЕЦ — ОРБИТА, 2 ПАЛЬЦА — ПИНЧ-ЗУМ, ТАП)
+      // =========================================================================
+      const raycaster = new THREE.Raycaster();
+      const pointerNDC = new THREE.Vector2();
+
+      function checkCoreHit(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointerNDC, camera);
+        const hits = raycaster.intersectObjects([innerCrystal, outerCage, mantaBody], true);
+        return hits.length > 0;
+      }
+
+      function getTouchDistance(touches) {
+        const dx = touches[0].clientX - touches[1].clientX;
+        const dy = touches[0].clientY - touches[1].clientY;
+        return Math.hypot(dx, dy);
+      }
+
+      canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+          const t = e.touches[0];
+          state.pointerMode = 'orbit';
+          state.prevPointer = { x: t.clientX, y: t.clientY };
+          state.tapStartPos = { x: t.clientX, y: t.clientY };
+          state.tapStartTime = performance.now();
+          state.lastUserInteraction = performance.now();
+        } else if (e.touches.length >= 2) {
+          state.pointerMode = 'pinch';
+          state.pinchStartDist = Math.max(20, getTouchDistance(e.touches));
+          state.pinchStartRadius = state.targetSpherical.radius;
+          state.lastUserInteraction = performance.now();
+        }
+      }, { passive: true });
+
+      canvas.addEventListener('touchmove', (e) => {
+        if (state.pointerMode === 'orbit' && e.touches.length === 1) {
+          const t = e.touches[0];
+          const dx = t.clientX - state.prevPointer.x;
+          const dy = t.clientY - state.prevPointer.y;
+          state.prevPointer = { x: t.clientX, y: t.clientY };
+
+          state.targetSpherical.theta -= dx * 0.0085;
+          state.targetSpherical.phi = THREE.MathUtils.clamp(
+            state.targetSpherical.phi - dy * 0.0075,
+            0.22,
+            Math.PI * 0.84
+          );
+          state.lastUserInteraction = performance.now();
+        } else if (state.pointerMode === 'pinch' && e.touches.length >= 2) {
+          const dist = Math.max(20, getTouchDistance(e.touches));
+          const scale = state.pinchStartDist / dist;
+          state.targetSpherical.radius = THREE.MathUtils.clamp(
+            state.pinchStartRadius * scale,
+            2.2,
+            11.5
+          );
+          state.lastUserInteraction = performance.now();
+        }
+      }, { passive: true });
+
+      canvas.addEventListener('touchend', (e) => {
+        if (e.changedTouches.length > 0 && state.pointerMode === 'orbit') {
+          const t = e.changedTouches[0];
+          const moveDist = Math.hypot(
+            t.clientX - state.tapStartPos.x,
+            t.clientY - state.tapStartPos.y
+          );
+          const elapsed = performance.now() - state.tapStartTime;
+          if (moveDist < 12 && elapsed < 320 && checkCoreHit(t.clientX, t.clientY)) {
+            triggerCorePulse();
+          }
+        }
+        if (e.touches.length === 0) {
+          state.pointerMode = 'none';
+        }
+      }, { passive: true });
+
+      // Мышь для десктопного тестирования
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        state.pointerDown = true;
+        state.prevPointer = { x: e.clientX, y: e.clientY };
+        state.tapStartPos = { x: e.clientX, y: e.clientY };
+        state.tapStartTime = performance.now();
+        state.lastUserInteraction = performance.now();
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!state.pointerDown) return;
+        const dx = e.clientX - state.prevPointer.x;
+        const dy = e.clientY - state.prevPointer.y;
+        state.prevPointer = { x: e.clientX, y: e.clientY };
+
+        state.targetSpherical.theta -= dx * 0.007;
+        state.targetSpherical.phi = THREE.MathUtils.clamp(
+          state.targetSpherical.phi - dy * 0.0065,
+          0.22,
+          Math.PI * 0.84
+        );
+        state.lastUserInteraction = performance.now();
+      });
+
+      window.addEventListener('mouseup', (e) => {
+        if (!state.pointerDown) return;
+        state.pointerDown = false;
+        const moveDist = Math.hypot(
+          e.clientX - state.tapStartPos.x,
+          e.clientY - state.tapStartPos.y
+        );
+        const elapsed = performance.now() - state.tapStartTime;
+        if (moveDist < 8 && elapsed < 280 && checkCoreHit(e.clientX, e.clientY)) {
+          triggerCorePulse();
+        }
+      });
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        state.targetSpherical.radius = THREE.MathUtils.clamp(
+          state.targetSpherical.radius + e.deltaY * 0.004,
+          2.2,
+          11.5
+        );
+        state.lastUserInteraction = performance.now();
+      }, { passive: false });
+
+      // =========================================================================
+      // 7. ОБРАБОТЧИКИ КНОПОК ИНТЕРФЕЙСА
+      // =========================================================================
+      document.querySelectorAll('.mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => applyMode(btn.dataset.mode, true));
+      });
+
+      document.querySelectorAll('.cam-btn').forEach((btn) => {
+        btn.addEventListener('click', () => applyCameraPreset(btn.dataset.cam, true));
+      });
+
+      document.getElementById('btn-reset-cam').addEventListener('click', () => {
+        applyCameraPreset('altar', true);
+      });
+
+      const btnAudio = document.getElementById('btn-audio');
+      const iconAudioOff = document.getElementById('icon-audio-off');
+      const iconAudioOn = document.getElementById('icon-audio-on');
+
+      btnAudio.addEventListener('click', async () => {
+        state.audioEnabled = !state.audioEnabled;
+        await audioEngine.setEnabled(state.audioEnabled);
+        iconAudioOff.classList.toggle('hidden', state.audioEnabled);
+        iconAudioOn.classList.toggle('hidden', !state.audioEnabled);
+        showToast(
+          state.audioEnabled ? 'Аудио бездны включено' : 'Аудио выключено',
+          state.audioEnabled ? '#2dd4bf' : '#94a3b8'
+        );
+      });
+
+      // =========================================================================
+      // 8. ГЕНЕРАЦИЯ .GLB И ЗАПУСК MOBILE AR (<model-viewer>)
+      // =========================================================================
+      const arModal = document.getElementById('ar-modal');
+      const arViewerSlot = document.getElementById('ar-viewer-slot');
+      const arStatusText = document.getElementById('ar-status-text');
+
+      function generateGlbBlob() {
+        return new Promise((resolve, reject) => {
+          if (state.generatedGlbBlob) {
+            resolve(state.generatedGlbBlob);
+            return;
+          }
+
+          if (typeof THREE.GLTFExporter !== 'function') {
+            reject(new Error('GLTFExporter недоступен'));
+            return;
+          }
+
+          // Создаём чистую копию алтаря в нейтральной позе для экспорта в AR
+          const exportScene = new THREE.Scene();
+          const clone = altarGroup.clone(true);
+          clone.position.set(0, 0, 0);
+          clone.scale.setScalar(0.42); // Масштаб ~1.5 м в AR пространстве
+          exportScene.add(clone);
+
+          const exporter = new THREE.GLTFExporter();
+          exporter.parse(
+            exportScene,
+            (result) => {
+              const arrayBuffer = result instanceof ArrayBuffer
+                ? result
+                : new TextEncoder().encode(JSON.stringify(result)).buffer;
+              const blob = new Blob([arrayBuffer], { type: 'model/gltf-binary' });
+              state.generatedGlbBlob = blob;
+              if (state.generatedGlbUrl) {
+                URL.revokeObjectURL(state.generatedGlbUrl);
+              }
+              state.generatedGlbUrl = URL.createObjectURL(blob);
+              resolve(blob);
+            },
+            { binary: true }
+          );
+        });
+      }
+
+      async function prepareArViewer() {
+        arViewerSlot.innerHTML = `<div id="ar-status-text" class="text-xs text-teal-300 font-mono-tech">Сборка 3D-меша алтаря (.GLB)...</div>`;
+        try {
+          await generateGlbBlob();
+          arViewerSlot.innerHTML = '';
+
+          const mv = document.createElement('model-viewer');
+          mv.setAttribute('src', state.generatedGlbUrl);
+          mv.setAttribute('ar', '');
+          mv.setAttribute('ar-modes', 'webxr scene-viewer quick-look');
+          mv.setAttribute('camera-controls', '');
+          mv.setAttribute('auto-rotate', '');
+          mv.setAttribute('shadow-intensity', '1');
+          mv.setAttribute('environment-image', 'neutral');
+          mv.style.width = '100%';
+          mv.style.height = '230px';
+          mv.style.backgroundColor = 'transparent';
+          mv.style.borderRadius = '14px';
+          mv.id = 'active-model-viewer';
+
+          arViewerSlot.appendChild(mv);
+        } catch (err) {
+          arViewerSlot.innerHTML = `<div class="text-xs text-rose-300 font-mono-tech">Ошибка сборки GLB: ${err.message}</div>`;
+        }
+      }
+
+      document.getElementById('btn-open-ar').addEventListener('click', async () => {
+        arModal.classList.add('open');
+        await prepareArViewer();
+      });
+
+      document.getElementById('btn-close-ar').addEventListener('click', () => {
+        arModal.classList.remove('open');
+      });
+
+      arModal.addEventListener('click', (e) => {
+        if (e.target === arModal) {
+          arModal.classList.remove('open');
+        }
+      });
+
+      document.getElementById('btn-launch-native-ar').addEventListener('click', async () => {
+        await generateGlbBlob();
+        const mv = document.getElementById('active-model-viewer');
+        if (mv && typeof mv.activateAR === 'function') {
+          try {
+            mv.activateAR();
+            return;
+          } catch (_) {
+            // Переходим к информативному сообщению ниже
+          }
+        }
+
+        const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+        if (isIOS) {
+          showToast('На iOS используйте интерактивный просмотр выше или скачайте GLB', '#c084fc');
+        } else {
+          showToast('Если AR не открылся сразу — нажмите кнопку AR в 3D-блоке выше', '#2dd4bf');
+        }
+      });
+
+      document.getElementById('btn-download-glb').addEventListener('click', async () => {
+        try {
+          const blob = await generateGlbBlob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `aether-core-${state.mode}.glb`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+          showToast('Файл .GLB сохранён на устройство', '#2dd4bf');
+        } catch (err) {
+          showToast('Не удалось экспортировать .GLB', '#fb7185');
+        }
+      });
+
+      // =========================================================================
+      // 9. АДАПТАЦИЯ ПОД РАЗМЕР ЭКРАНА И ГЛАВНЫЙ ЦИКЛ АНИМАЦИИ
+      // =========================================================================
+      function handleResize() {
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        camera.aspect = width / height;
+        // На узких портретных экранах немного отодвигаем камеру для комфортного кадра
+        camera.fov = width < 520 ? 54 : 46;
+        camera.updateProjectionMatrix();
+        renderer.setSize(width, height);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      }
+
+      window.addEventListener('resize', handleResize);
+      handleResize();
+
+      const clock = new THREE.Clock();
+
+      function animate() {
+        requestAnimationFrame(animate);
+
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const elapsed = clock.getElapsedTime();
+        const cfg = MODES[state.mode];
+
+        // Затухание ручного импульса при тапе
+        state.pulseBoost = Math.max(0, state.pulseBoost - dt * 1.45);
+        const pulseWave = Math.sin(elapsed * cfg.pulseSpeed) * 0.5 + 0.5;
+        const energyFactor = 1.0 + pulseWave * 0.22 + state.pulseBoost * 0.65;
+
+        // Лёгкий авто-поворот камеры после паузы взаимодействия
+        if (state.autoOrbit && performance.now() - state.lastUserInteraction > 3600) {
+          state.targetSpherical.theta += dt * 0.22;
+        }
+
+        // Плавная интерполяция сферических координат камеры
+        const lerpRate = 1 - Math.exp(-dt * 6.5);
+        state.currentSpherical.radius += (state.targetSpherical.radius - state.currentSpherical.radius) * lerpRate;
+        state.currentSpherical.theta += (state.targetSpherical.theta - state.currentSpherical.theta) * lerpRate;
+        state.currentSpherical.phi += (state.targetSpherical.phi - state.currentSpherical.phi) * lerpRate;
+        state.lookTarget.lerp(state.desiredLookTarget, lerpRate);
+
+        const sph = new THREE.Spherical(
+          state.currentSpherical.radius,
+          state.currentSpherical.phi,
+          state.currentSpherical.theta
+        );
+        camera.position.setFromSpherical(sph).add(state.lookTarget);
+        camera.lookAt(state.lookTarget);
+
+        // Анимация кристаллического сердца
+        innerCrystal.rotation.y += dt * 0.85 * energyFactor;
+        innerCrystal.rotation.x += dt * 0.42;
+        innerCrystal.scale.setScalar(0.95 + pulseWave * 0.12 + state.pulseBoost * 0.35);
+
+        outerCage.rotation.y -= dt * 0.45;
+        outerCage.rotation.z += dt * 0.32;
+        outerCage.scale.setScalar(1.0 + state.pulseBoost * 0.25);
+
+        materials.crystalCore.emissiveIntensity = 1.15 + pulseWave * 0.65 + state.pulseBoost * 1.8;
+        corePointLight.intensity = 3.2 + pulseWave * 2.2 + state.pulseBoost * 5.0;
+
+        // Анимация парящего ската-фонаря и волн крыльев
+        mantaGroup.position.y = 1.05 + Math.sin(elapsed * 1.6) * 0.14;
+        const flapPhase = elapsed * (2.6 + state.pulseBoost * 3.0);
+        const flapAngle = Math.sin(flapPhase) * 0.34;
+        const tipLagAngle = Math.sin(flapPhase - 0.85) * 0.42;
+
+        leftWing.shoulderPivot.rotation.z = flapAngle;
+        leftWing.tipPivot.rotation.z = tipLagAngle;
+
+        rightWing.shoulderPivot.rotation.z = -flapAngle;
+        rightWing.tipPivot.rotation.z = -tipLagAngle;
+
+        // Волновое движение хвоста ската
+        for (let i = 0; i < tailSegments.length; i++) {
+          tailSegments[i].rotation.y = Math.sin(elapsed * 3.2 - i * 0.65) * 0.16;
+        }
+        lanternTip.position.x = Math.sin(elapsed * 3.2 - tailSegments.length * 0.65) * 0.22;
+
+        // Вращение орбитальных колец и парение постамента
+        ring1.rotation.z += dt * 0.35;
+        ring1.rotation.y += dt * 0.2;
+        ring2.rotation.x -= dt * 0.25;
+        ring2.rotation.z -= dt * 0.3;
+
+        pedestalGroup.position.y = -1.65 + Math.cos(elapsed * 1.4) * 0.08;
+
+        // Дрейф биолюминесцентных спор
+        const posAttr = sporeGeo.getAttribute('position');
+        for (let i = 0; i < sporeCount; i++) {
+          const yIdx = i * 3 + 1;
+          posAttr.array[yIdx] = sporeBaseY[i] + Math.sin(elapsed * 0.8 + i) * 0.28;
+        }
+        posAttr.needsUpdate = true;
+        spores.rotation.y += dt * 0.04;
+
+        renderer.render(scene, camera);
+      }
+
+      animate();
+    })();
+  </script>
+</body>
+</html>
